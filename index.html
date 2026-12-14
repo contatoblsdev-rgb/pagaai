@@ -231,6 +231,12 @@ function fatorGorjeta(out){
 /* ---------- estado ---------- */
 let S={reports:[],current:null,items:[]};
 const totalOf=items=>r2(items.reduce((s,i)=>s+(Number(i.valor)||0),0));
+/* Acerto final: com adiantamento, o que vale é a diferença entre o adiantamento e as notas. */
+const acertoOf=(adto,tot)=>{adto=Number(adto)||0;const saldo=r2(adto-tot);
+  if(!adto)return{rotulo:"Total a reembolsar",rotuloPDF:"TOTAL A REEMBOLSAR",valor:tot,saldo:0};
+  if(saldo<0)return{rotulo:"A receber da empresa",rotuloPDF:"A RECEBER DA EMPRESA",valor:-saldo,saldo};
+  if(saldo>0)return{rotulo:"A devolver à empresa",rotuloPDF:"A DEVOLVER À EMPRESA",valor:saldo,saldo};
+  return{rotulo:"Adiantamento zerado",rotuloPDF:"ADIANTAMENTO ZERADO",valor:0,saldo};};
 async function loadReports(){S.reports=(await DB.reports()).sort((a,b)=>(b.criadoEm||0)-(a.criadoEm||0))}
 async function openReport(r){S.current=r;S.items=await DB.items(r.id);renderReport()}
 
@@ -242,10 +248,10 @@ async function renderList(){
   const box=el("div",{class:"list"});
   if(!S.reports.length)box.append(el("div",{class:"empty"},el("div",{class:"title"},"Nenhuma prestação ainda"),"Abra uma prestação, informe o adiantamento, fotografe cada nota e finalize para gerar o PDF."));
   for(const r of S.reports){
-    const its=await DB.items(r.id);const tot=totalOf(its);const adto=Number(r.adiantamento)||0;
+    const its=await DB.items(r.id);const tot=totalOf(its);const adto=Number(r.adiantamento)||0;const ac=acertoOf(adto,tot);
     box.append(el("button",{class:"rcard",onclick:()=>openReport(r)},
-      el("span",{class:"t"},r.titulo),el("span",{class:"v num"},brl(tot)),
-      el("span",{class:"s"},el("span",{class:"pill "+(r.status==="finalizada"?"done":"open")},r.status==="finalizada"?"Finalizada":"Aberta")," ",its.length+" nota"+(its.length===1?"":"s")+(adto?" · saldo "+brl(adto-tot):""))));
+      el("span",{class:"t"},r.titulo),el("span",{class:"v num"},brl(ac.valor)),
+      el("span",{class:"s"},el("span",{class:"pill "+(r.status==="finalizada"?"done":"open")},r.status==="finalizada"?"Finalizada":"Aberta")," ",its.length+" nota"+(its.length===1?"":"s")+(adto?" · "+ac.rotulo.toLowerCase()+" · notas "+brl(tot):""))));
   }
   v.append(box);
   setDock(el("button",{class:"btn primary",onclick:()=>reportSheet()},ico(I.plus),"Nova prestação de contas"));
@@ -309,7 +315,9 @@ function renderReport(){
       el("span",{style:"display:flex;gap:8px;align-items:center"},!done?el("button",{class:"ghost",style:"padding:3px 10px",onclick:()=>reportSheet(r)},"Editar"):null,el("span",{class:"pill "+(done?"done":"open")},done?"Finalizada":"Aberta"))),
     el("h1",{class:"title"},r.titulo),
     el("div",{class:"meta"},r.colaborador?el("span",{},r.colaborador):null,r.empresa?el("span",{},r.empresa):null,dates.length?el("span",{},fmtDate(dates[0])+(dates[0]!==dates[dates.length-1]?" a "+fmtDate(dates[dates.length-1]):"")):null),
-    el("div",{class:"totalrow"},el("div",{},el("div",{class:"eyebrow"},"Total a reembolsar"),el("div",{class:"total num"},brl(totalOf(S.items)))),el("div",{class:"note",style:"text-align:right"},S.items.length+" nota"+(S.items.length===1?"":"s"))),
+    (()=>{const tot=totalOf(S.items),ac=acertoOf(r.adiantamento,tot);
+      return el("div",{class:"totalrow"},el("div",{},el("div",{class:"eyebrow"},ac.rotulo),el("div",{class:"total num"},brl(ac.valor))),
+        el("div",{class:"note",style:"text-align:right"},S.items.length+" nota"+(S.items.length===1?"":"s")+(Number(r.adiantamento)?" · "+brl(tot):"")))})(),
     saldoBlock(r),
     Object.keys(byCat).length?el("div",{class:"cats"},Object.entries(byCat).sort((a,b)=>b[1]-a[1]).map(([c,t])=>el("span",{class:"cat"},c+" ",el("b",{class:"num"},brl(t))))):null));
   const ch=chartBlock(r);if(ch)v.append(ch);
@@ -726,10 +734,10 @@ function settingsSheet(){
 }
 
 function finalizeSheet(){
-  const r=S.current;const adto=Number(r.adiantamento)||0,tot=totalOf(S.items),saldo=r2(adto-tot);
+  const r=S.current;const adto=Number(r.adiantamento)||0,tot=totalOf(S.items),ac=acertoOf(adto,tot);
   const sc=sheet(el("h2",{},"Finalizar prestação?"),
-    el("div",{class:"head",style:"padding:12px 12px 16px"},el("div",{class:"eyebrow"},"Total a reembolsar"),el("div",{class:"total num"},brl(tot)),
-      adto?el("div",{class:"note"},"Adiantamento "+brl(adto)+" · "+(saldo>=0?"devolver "+brl(saldo):"a receber "+brl(-saldo))):el("div",{class:"note"},S.items.length+" notas")),
+    el("div",{class:"head",style:"padding:12px 12px 16px"},el("div",{class:"eyebrow"},ac.rotulo),el("div",{class:"total num"},brl(ac.valor)),
+      adto?el("div",{class:"note"},"Notas "+brl(tot)+" − adiantamento "+brl(adto)):el("div",{class:"note"},S.items.length+" notas")),
     el("p",{class:"note",style:"margin:0"},"A prestação fica travada e o PDF sai com a lista por dia, o resumo por categoria, o acerto do adiantamento e a foto de todas as notas. Dá para reabrir depois."),
     el("div",{class:"actions"},el("button",{class:"btn second",onclick:()=>sc.remove()},"Voltar"),el("button",{class:"btn primary",onclick:async()=>{
       r.status="finalizada";r.finalizadaEm=Date.now();await DB.putReport(r);sc.remove();renderReport();exportPDF();
@@ -751,8 +759,9 @@ async function buildPDF(){
   doc.setFillColor(...ink);doc.rect(0,0,W,30,"F");
   doc.setTextColor(255,255,255);doc.setFont("helvetica","bold");doc.setFontSize(17);doc.text("PRESTAÇÃO DE CONTAS",M,13);
   doc.setFont("helvetica","normal");doc.setFontSize(10);doc.text(doc.splitTextToSize(r.titulo,W-2*M-55)[0],M,21);
-  doc.setFont("helvetica","bold");doc.setFontSize(15);doc.text(brl(tot),W-M,14,{align:"right"});
-  doc.setFont("helvetica","normal");doc.setFontSize(7.5);doc.text("TOTAL A REEMBOLSAR",W-M,19.5,{align:"right"});doc.text("PagaAí",W-M,26,{align:"right"});
+  const ac=acertoOf(adto,tot);
+  doc.setFont("helvetica","bold");doc.setFontSize(15);doc.text(brl(ac.valor),W-M,14,{align:"right"});
+  doc.setFont("helvetica","normal");doc.setFontSize(7.5);doc.text(ac.rotuloPDF,W-M,19.5,{align:"right"});doc.text("PagaAí",W-M,26,{align:"right"});
   y=40;doc.setTextColor(...ink);
   const dates=items.map(i=>i.data).filter(Boolean);
   const info=[["Colaborador",r.colaborador||"—"],["Empresa",r.empresa||"—"],["Centro de custo",r.centroCusto||"—"],["Período",dates.length?fmtDate(dates[0])+" a "+fmtDate(dates[dates.length-1]):"—"],["Emitido em",new Date(r.finalizadaEm||Date.now()).toLocaleString("pt-BR")],["Notas",String(items.length)]];
@@ -784,7 +793,7 @@ async function buildPDF(){
   doc.setFont("helvetica","bold");doc.setFontSize(10);doc.setTextColor(...ink);doc.text("Resumo por categoria",M,y);y+=6;doc.setFont("helvetica","normal");doc.setFontSize(9.5);
   Object.entries(byCat).sort((a,b)=>b[1]-a[1]).forEach(([c,t])=>{doc.text(c,M,y);doc.text(brl(t),W-M,y,{align:"right"});y+=5.5});
   y+=1;doc.setFillColor(...ink);doc.rect(M,y,W-2*M,10,"F");doc.setTextColor(255,255,255);doc.setFont("helvetica","bold");doc.setFontSize(11.5);
-  doc.text("TOTAL A REEMBOLSAR",M+3,y+6.6);doc.text(brl(tot),W-M-3,y+6.6,{align:"right"});y+=16;
+  doc.text(adto?"TOTAL DAS DESPESAS":"TOTAL A REEMBOLSAR",M+3,y+6.6);doc.text(brl(tot),W-M-3,y+6.6,{align:"right"});y+=16;
   const totAlc=r2(items.reduce((s,i)=>s+(Number(alcMeuOf(i))||0),0));const totPago=r2(items.reduce((s,i)=>s+(Number(pagoOf(i))||0),0));
   const nDiv=items.filter(i=>i.dividida).length;
   if(totAlc||nDiv){need(10);doc.setFont("helvetica","normal");doc.setFontSize(8.5);doc.setTextColor(...warn);
@@ -793,7 +802,7 @@ async function buildPDF(){
   if(adto){
     need(44);doc.setTextColor(...ink);doc.setFontSize(10);doc.text("Acerto do adiantamento",M,y);y+=7;
     doc.setFont("helvetica","normal");doc.setFontSize(9.5);
-    [["Adiantamento recebido",brl(adto)],["(-) Total reembolsável",brl(tot)]].forEach(([k,v])=>{doc.text(k,M,y);doc.text(v,W-M,y,{align:"right"});y+=5.5});
+    [["Adiantamento recebido",brl(adto)],["(-) Total das despesas",brl(tot)]].forEach(([k,v])=>{doc.text(k,M,y);doc.text(v,W-M,y,{align:"right"});y+=5.5});
     const bw=W-2*M,used=Math.min(1,tot/adto);
     doc.setFillColor(...(saldo<0?[251,235,214]:soft));doc.roundedRect(M,y,bw,5,2.5,2.5,"F");
     doc.setFillColor(...(saldo<0?warn:acc));doc.roundedRect(M,y,Math.max(5,bw*(saldo<0?1:used)),5,2.5,2.5,"F");y+=10;

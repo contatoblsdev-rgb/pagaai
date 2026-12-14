@@ -1,5 +1,5 @@
 // PagaAí — service worker: abre offline; dados ficam no aparelho; leitor grátis fica em cache.
-const VERSION = "pagaai-v8";
+const VERSION = "pagaai-v9";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png",
   "vendor/jspdf.umd.min.js", "vendor/tesseract/tesseract.min.js", "vendor/tesseract/worker.min.js", "vendor/lang/por.traineddata.gz"];
 const CACHEABLE = u => u.startsWith(self.location.origin) || u.includes("fonts.g") || u.includes("cdnjs.cloudflare.com") || u.includes("cdn.jsdelivr.net");
